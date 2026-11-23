@@ -1,6 +1,6 @@
 # docker-minecraft: brief for the session that continues it
 
-Nothing is built yet: this repo only holds this brief (written 2026-11-22, after docker-beammp).
+Brief written 2026-11-22 (after docker-beammp), status updated 2026-11-23 (below).
 GitHub: `Darco2903/docker-minecraft` (created empty by the user).
 
 ## Goal
@@ -45,50 +45,44 @@ Behind the real `server-manager/deploy/games/entrypoint.sh` with the `x-game` op
 - Command `["/image/scripts/start"]`, the manager's entrypoint as for every game, `STOP_COMMAND: stop`.
 - Pin everything: `VERSION` and the loader/build (`FABRIC_LOADER_VERSION` + `FABRIC_LAUNCHER_VERSION`,
   `FORGE_VERSION`, `NEOFORGE_VERSION`, `PAPER_BUILD`, check the exact names in itzg's docs). Else each
-  start needs the network and can upgrade the server (and the world) on its own. Pin the image too
-  (a tag + digest, or a dated tag) once it works.
+  start needs the network and can upgrade the server (and the world) on its own. Pin the image too:
+  an itzg release tag, `2026.11.0-java21`, not `java21`.
 - Image tag by Minecraft version: `java8` (<= 1.16), `java17` (1.17 to 1.20.4), `java21` (1.20.5 to
   1.21.x), `java25` (newest; `latest` = 25). Check Mojang's `javaVersion.majorVersion` when unsure.
 - `EULA: "TRUE"` (the user accepts it per server), `MEMORY`.
 - `OVERRIDE_SERVER_PROPERTIES: "false"`: env says what is installed (type, versions, mods, modpack),
-  the files (file manager) say how it plays. The user hasn't fully decided this split yet: confirm.
-- Probably `ENABLE_RCON: "false"`: RCON is on by default and its password lands in
-  `/data/.rcon-cli.env`, visible in the file manager; the manager doesn't use RCON for containers.
-  Check what it changes (itzg's healthcheck and stop fall back to other means).
+  the files (file manager) say how it plays. Confirmed by the user 2026-11-23.
+- `ENABLE_RCON: "false"`: RCON is on by default and its password lands in `/data/.rcon-cli.env`,
+  visible in the file manager; the manager doesn't use RCON for containers. Tested: nothing breaks.
 - Folder: `/opt/games/mc/<name>/server:/data`, owned by uid 1000 (`sudo install -d -o 1000 -g 1000
   -m 770`), then `sudo web-manager-perms --fix`.
 - Put the shared settings in an `x-minecraft` anchor next to `x-game` in `deploy/games/compose.yml`.
 
-## Still to test
+## Status (2026-11-23)
 
-1. Paper, Forge, NeoForge (Forge/NeoForge run through installer-generated args files), vanilla.
-2. Modpacks: Modrinth (`TYPE=MODRINTH`, `MODRINTH_MODPACK`) and CurseForge (`TYPE=AUTO_CURSEFORGE`,
-   needs `CF_API_KEY`, get one from the user). Mods by Modrinth ID (`MODRINTH_PROJECTS`).
-3. ServerManagerAPI (`~/projects/stuff/ServerManagerAPI`, Players page): install it through
-   `MODS`/`PLUGINS` (URLs) or by hand, and check its socket (`SERVER_MANAGER_API_SOCKET`, see
-   `game-mc-fk`) works from the container.
-4. Migration of an existing server folder (jar, world, `.start.sh`, mods): what itzg does with it,
-   and a step-by-step guide (stop the unit, set `runtime` to docker, ...).
-5. amd64 (tested on arm64 only), and `ENABLE_RCON=false`.
-6. Test each case with the commands below, then `docker stop`, then an offline restart.
+Built: `test/` (`cases.sh` runs every case with `case.sh`, `clean.sh` removes them), `README.md`
+(the rules, the pins, what needs the network at start, ServerManagerAPI, the results),
+`MIGRATION.md`. Read the README first: it supersedes the rules above where they differ.
 
-How it was tested (throwaway volumes, nothing in a repo):
+Tested with itzg `2026.11.0` (arm64, amd64 emulated), all with `ENABLE_RCON=false`: vanilla, Fabric,
+Paper, Forge, NeoForge, a Modrinth pack, ServerManagerAPI (Fabric 1.20.1, `-java17`, socket from
+inside the container), migration of an old folder (`TYPE=VANILLA`, `TYPE=CUSTOM`, as uid 1001),
+online then offline. Found:
 
-```sh
-docker run -d --name game-mc-t -u 0:0 --read-only --tmpfs /tmp --cap-drop ALL \
-  --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add SETUID --cap-add SETGID \
-  --security-opt no-new-privileges:true \
-  -e SERVICE=mc@t -e GAME_UID=1000 -e GAME_GID=1000 -e GAME_GROUPS=1000 -e STOP_COMMAND=stop \
-  -e EULA=TRUE -e TYPE=FABRIC -e VERSION=1.21.1 -e MEMORY=1G -e OVERRIDE_SERVER_PROPERTIES=false \
-  -v ~/projects/stuff/server-manager/deploy/games/entrypoint.sh:/usr/local/bin/game-entrypoint:ro \
-  -v mc-data:/data -v mc-run:/run/web-manager/mc@t -v mc-log:/var/log/web-manager/mc@t \
-  --entrypoint bash itzg/minecraft-server:java21 /usr/local/bin/game-entrypoint /image/scripts/start
-docker exec game-mc-t bash -c 'echo list > /run/web-manager/mc@t/socket'   # console
-docker exec game-mc-t tail /var/log/web-manager/mc@t/last.log
-```
+- `-java17` is Ubuntu 20.04: its setpriv refused `--inh-caps=-all`, fixed in the manager's
+  entrypoint (server-manager `ff83dc3`, the caps listed by name).
+- Need the network at every start even pinned: a Modrinth pack, `MODRINTH_PROJECTS`, Paper's
+  `PAPER_BUILD` with itzg 2026.11.0 (not their main branch). The README has the offline way.
+- ServerManagerAPI opens its socket ~1 s after `Done (`.
+- An empty named volume gets the image's `/data` (owner 1000) on mount: `case.sh` mounts `nocopy`.
 
-Create the data volume owned by 1000 first (`chown 1000:1000`, `chmod 770`). Add
-`--network none` for the offline restart.
+Still open:
+
+1. CurseForge: the key in `.env` is refused (403). It looks like an upload token (UUID); itzg needs
+   an API key from console.curseforge.com (`$2a$10$...`). Then `CF_SLUG=<pack> test/cases.sh curseforge`.
+2. ServerManagerAPI from the manager on the Linux host (Docker Desktop can't share Unix sockets).
+3. Migration of a Forge/NeoForge folder, and going back to systemd.
+4. Paper with `PAPER_BUILD` offline again with the next itzg release; amd64 on a real host.
 
 ## Context (read first)
 
@@ -100,7 +94,7 @@ Create the data volume owned by 1000 first (`chown 1000:1000`, `chmod 770`). Add
 - Lessons from BeamMP: test the console with a FIFO held open read-write, check the stop command
   really makes the process exit, pass `-t` to `docker stop` (Docker Desktop killed after ~3s).
 
-## Then, in the server manager
+## Then, in the server manager (done 2026-11-23, see its git log)
 
 Already agreed with the user (2026-11-22; still explain the edits first, commit there only when told):
 the `x-minecraft` anchor and an example service in `deploy/games/compose.yml`, a section in
