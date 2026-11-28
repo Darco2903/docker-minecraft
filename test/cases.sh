@@ -5,8 +5,9 @@
 #   test/cases.sh paper api        # some
 #   test/clean.sh                  # then remove the containers and volumes
 #
-# curseforge needs CF_API_KEY (environment or .env of this repo) and CF_SLUG, optionally CF_FILE_ID
-# (else the latest file of the pack). ITZG_RELEASE: the itzg release to test (2026.11.0). The logs are in $RESULTS/<case>/, see case.sh.
+# curseforge needs CF_API_KEY (environment or .env of this repo, unquoted) and CF_SLUG, optionally
+# CF_FILE_ID (else the latest file of the pack), CF_TAG and CF_EXCLUDE_MODS (see c_curseforge).
+# ITZG_RELEASE: the itzg release to test (2026.11.0). The logs are in $RESULTS/<case>/, see case.sh.
 set -o pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 case=$here/case.sh
@@ -14,7 +15,7 @@ case=$here/case.sh
 export RESULTS
 # The itzg release the services pin, one tag per Java version
 : "${ITZG_RELEASE:=2026.11.0}"
-j21=$ITZG_RELEASE-java21 j17=$ITZG_RELEASE-java17
+j25=$ITZG_RELEASE-java25 j21=$ITZG_RELEASE-java21 j17=$ITZG_RELEASE-java17
 
 all="vanilla fabric paper forge neoforge modrinth api migration-vanilla migration-custom migration-uid amd64 curseforge"
 
@@ -68,6 +69,9 @@ c_migration-uid() {
 }
 # Emulated on an arm64 host
 c_amd64() { "$case" amd64 "$j21" --platform=linux/amd64 -e TYPE=VANILLA -e VERSION=1.21.1; }
+# A pack asks CurseForge at every start, even with CF_FILE_ID: installed online, then a Fabric pack
+# started offline as what it installed. CF_TAG: the image (default $j21, $j25 for Minecraft 26.x),
+# CF_EXCLUDE_MODS: client mods the pack keeps and itzg doesn't exclude
 c_curseforge() {
     if [ -z "${CF_API_KEY:-}" ] && [ -f "$here/../.env" ]; then
         # Read as is: a CurseForge key has $ in it
@@ -78,9 +82,25 @@ c_curseforge() {
         echo "curseforge skipped: needs CF_API_KEY and CF_SLUG" | tee "$RESULTS/curseforge/summary"
         return 0
     fi
+    local tag=${CF_TAG:-$j21} manifest
     # Given by name: docker reads the value from the environment, not the command line
-    CF_API_KEY=$CF_API_KEY "$case" curseforge "$j21" -e TYPE=AUTO_CURSEFORGE -e CF_API_KEY \
-        -e CF_SLUG="$CF_SLUG" ${CF_FILE_ID:+-e CF_FILE_ID="$CF_FILE_ID"} -e MEMORY=2G
+    CF_API_KEY=$CF_API_KEY PHASES=online "$case" curseforge "$tag" -e TYPE=AUTO_CURSEFORGE -e CF_API_KEY \
+        -e CF_SLUG="$CF_SLUG" ${CF_FILE_ID:+-e CF_FILE_ID="$CF_FILE_ID"} \
+        ${CF_EXCLUDE_MODS:+-e CF_EXCLUDE_MODS="$CF_EXCLUDE_MODS"} -e MEMORY=2G
+    grep -q '^curseforge online: ready' "$RESULTS/curseforge/summary" || return 0
+    # Offline as what the pack installed, like c_modrinth: Fabric packs only
+    manifest=$(docker run --rm -v mctest-curseforge-data:/data:nocopy --entrypoint cat \
+        "itzg/minecraft-server:$tag" /data/.fabric-manifest.json 2>/dev/null)
+    if [ -z "$manifest" ]; then
+        echo "curseforge offline: skipped, not a Fabric pack" | tee -a "$RESULTS/curseforge/summary"
+        return 0
+    fi
+    FRESH=0 PHASES=offline-as-fabric "$case" curseforge "$tag" -e TYPE=FABRIC \
+        -e VERSION="$(cf_origin game "$manifest")" -e FABRIC_LOADER_VERSION="$(cf_origin loader "$manifest")" \
+        -e FABRIC_LAUNCHER_VERSION="$(cf_origin installer "$manifest")" -e MEMORY=2G
+}
+cf_origin() { # key, .fabric-manifest.json: its "origin" value ("game", "loader", "installer")
+    printf '%s' "$2" | sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"
 }
 
 cases=${*:-$all}
