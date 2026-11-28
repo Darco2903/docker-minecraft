@@ -78,11 +78,12 @@ online then offline. Found:
 
 Still open:
 
-1. CurseForge: the key in `.env` is refused (403). It looks like an upload token (UUID); itzg needs
-   an API key from console.curseforge.com (`$2a$10$...`). Then `CF_SLUG=<pack> test/cases.sh curseforge`.
-2. ServerManagerAPI from the manager on the Linux host (Docker Desktop can't share Unix sockets).
-3. Migration of a Forge/NeoForge folder, and going back to systemd.
-4. Paper with `PAPER_BUILD` offline again with the next itzg release; amd64 on a real host.
+1. ServerManagerAPI from the manager on the Linux host (Docker Desktop can't share Unix sockets).
+2. Migration of a Forge/NeoForge folder, and going back to systemd.
+3. Paper with `PAPER_BUILD` offline again with the next itzg release; amd64 on a real host.
+
+CurseForge done 2026-11-28 (API key from console.curseforge.com in `.env`): a Fabric pack,
+offline once switched to `FABRIC`, see the README.
 
 ## Context (read first)
 

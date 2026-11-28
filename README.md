@@ -85,7 +85,7 @@ server (here 15 s for vanilla, 40 s for Forge and NeoForge), the next ones only 
   | up to 1.16.5   | `-java8`   |
   | 1.17 to 1.20.4 | `-java17`  |
   | 1.20.5 to 1.21.x | `-java21` |
-  | newest         | `-java25`  |
+  | 26.x (newest)  | `-java25`  |
 
   `-java17` is still Ubuntu 20.04: its `setpriv` refuses `--inh-caps=-all`, which the manager's
   entrypoint no longer uses (server-manager `ff83dc3`).
@@ -113,7 +113,7 @@ server (here 15 s for vanilla, 40 s for Forge and NeoForge), the next ones only 
 | Mods or plugins put in `mods/` or `plugins/`   | No                                          |
 | `MODRINTH_PROJECTS` (even `slug:version-id`)   | Yes: api.modrinth.com, else the start fails |
 | `TYPE=MODRINTH` (even with `MODRINTH_VERSION`) | Yes                                         |
-| `TYPE=AUTO_CURSEFORGE`                         | Not tested (needs `CF_API_KEY`)             |
+| `TYPE=AUTO_CURSEFORGE` (even with `CF_FILE_ID`) | Yes: api.curseforge.com                    |
 
 So a server that must start without the network installs once, then drops the network part:
 
@@ -127,6 +127,13 @@ So a server that must start without the network installs once, then drops the ne
   versions. For Fabric, `.fabric-manifest.json` has them (`"origin": {"game": "1.21.1", "loader":
   "0.16.2", "installer": "1.1.2"}`): `TYPE=FABRIC`, `VERSION`, `FABRIC_LOADER_VERSION`,
   `FABRIC_LAUNCHER_VERSION`. The mods and configs of the pack stay. Tested with a Fabric pack only.
+- **CurseForge modpack**: the same, from `TYPE=AUTO_CURSEFORGE` with `CF_SLUG` and `CF_FILE_ID`
+  (the file id is in the log: `Processing modpack ... @ <project>:<file>`). Tested with a Fabric
+  pack only. It needs `CF_API_KEY`, an API key from console.curseforge.com (`$2a$10$...`, not an
+  upload token, refused with 403). In compose, `$` starts a variable: single quotes around it in
+  the `.env` compose reads, or `CF_API_KEY_FILE` (not tested). itzg leaves out known client mods;
+  a mod that still breaks the server (a client mod whose library was left out) goes in
+  `CF_EXCLUDE_MODS` (slugs or ids, comma separated).
 
 Updating then means putting the modpack variables back for one start.
 
@@ -182,7 +189,7 @@ Tested 2026-11-23 with itzg `2026.11.0`, on arm64 (Docker Desktop) and amd64 (em
 | `migration-custom`  | an old folder, `TYPE=CUSTOM` with its own jar           | ✅                          |
 | `migration-uid`     | an old folder, run as uid 1001                          | ✅                          |
 | `amd64`             | 1.21.1 on `linux/amd64`                                 | ✅                          |
-| `curseforge`        | not run yet: needs `CF_API_KEY` and `CF_SLUG`           |                             |
+| `curseforge`        | a Fabric pack, file pinned (`-java25`)                  | ✅ once switched to `FABRIC` |
 
 `docker stop` takes 1 to 4 s: the entrypoint sends `stop`, the server saves and exits.
 
